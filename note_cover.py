@@ -8,8 +8,8 @@
 画像は 1 回生成したらそのまま使う（NEWS 共通の決まり）。作り直すのは、通信エラーなどで
 画像が返らなかったときだけ。複製の機械判定や陰影の後処理は持たない。
 
-note.com の表紙は 1280×670。Gemini は 16:9 で生成し、中央を切り抜いて縮める
-（Hacker News の cover_image.py と同じ大きさ）。鍵は x_cover.py と同じ GEMINI_IMAGE_API_KEY。
+note.com の表紙は 1280×670。Gemini は 16:9 で生成し、切り落とさず高さ 670 へ収めて
+左右をポスター地色で補う（2026-11-29 変更。以前は上端を削っていた）。鍵は x_cover.py と同じ GEMINI_IMAGE_API_KEY。
 止めるときは環境変数 NOTE_COVER=0。失敗しても例外を出さない（呼び出し側は画像なしで続ける）。
 """
 from __future__ import annotations
@@ -67,34 +67,50 @@ def build_prompt(article_text: str) -> str:
         "- 同じ語句を 2 回以上描かない\n"
         "- 文字は大きく描く。注釈・キャプション・小さな文字は描かない\n"
         "- 読めない文字・崩れた文字・意味をなさない文字列を描かない\n"
-        # 16:9 で生成して 1280x670 へ切り抜くとき、上端だけを約 7% 削る（crop_to_cover）。
-        # 2026-10-12 の試作では上下を均等に削り、下の段のラベルが切れた。
-        "- 仕上げの工程で画像の上端が少し切り取られる。上端の近くには文字や大事な物を置かない\n"
+        # 16:9 から高さを 670 に合わせて左右を地色で補うため、上下は切り落とされない（2026-11-29 変更）。
+        "- 4 つの区画の上端・下端とも途切れさせず、すべての絵と文字を画面内に収める\n"
         "- 大きな 1 つの見出し文字（記事タイトル）は入れない"
     )
 
 
-def crop_to_cover(image_bytes: bytes) -> bytes:
-    """Crop to 1280:670 and resize. Returns PNG bytes.
+def _side_bg_color(img) -> tuple[int, int, int]:
+    """Return the median RGB color along the left and right edges of img."""
+    w, h = img.size
+    px = img.load()
+    edges = [px[0, y] for y in range(h)] + [px[w - 1, y] for y in range(h)]
+    return tuple(int(statistics.median(c[i] for c in edges)) for i in range(3))
 
-    When the image is too tall, only the TOP is trimmed: the labels sit at the bottom of
-    each panel, and trimming both edges cut the bottom row's labels in the 2026-10-12 trial.
-    NEAREST keeps the pixel-art edges crisp; LANCZOS would blur the dots.
+
+def _fit_height_to_canvas(img, target_w: int, target_h: int):
+    """Resize img to target_h without vertical cropping; pad sides with edge color or center-crop width."""
+    from PIL import Image
+
+    w, h = img.size
+    fit_w = max(1, round(w * (target_h / h)))
+    fitted = img.resize((fit_w, target_h), Image.Resampling.LANCZOS)
+    if fit_w > target_w:
+        left = (fit_w - target_w) // 2
+        return fitted.crop((left, 0, left + target_w, target_h))
+    if fit_w == target_w:
+        return fitted
+    bg = _side_bg_color(img)
+    canvas = Image.new("RGB", (target_w, target_h), bg)
+    canvas.paste(fitted, ((target_w - fit_w) // 2, 0))
+    return canvas
+
+
+def crop_to_cover(image_bytes: bytes) -> bytes:
+    """Fit the generated image into 1280x670 without vertical cropping. Returns PNG bytes.
+
+    Previously trimmed the top edge (~7%) to match 1280:670, which clipped top-row artwork.
+    Now fits height to 670 and pads left/right margins with the poster background color.
     """
     from PIL import Image
 
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    w, h = img.size
-    ratio = TARGET_W / TARGET_H
-    if w / h > ratio:  # too wide: trim the sides
-        keep = int(h * ratio)
-        img = img.crop(((w - keep) // 2, 0, (w - keep) // 2 + keep, h))
-    else:  # too tall: trim the top only (labels live at the bottom)
-        keep = int(w / ratio)
-        img = img.crop((0, h - keep, w, h))
-    img = img.resize((TARGET_W, TARGET_H), Image.LANCZOS)
+    canvas = _fit_height_to_canvas(img, TARGET_W, TARGET_H)
     buf = io.BytesIO()
-    img.save(buf, "PNG")
+    canvas.save(buf, "PNG")
     return buf.getvalue()
 
 
@@ -160,26 +176,7 @@ def pad_cover_for_x(src_path, dst_path) -> bool:
         dst = pathlib.Path(dst_path)
         with Image.open(src) as raw:
             img = raw.convert("RGB")
-        w, h = img.size
-        px = img.load()
-        edges = (
-            [px[x, 0] for x in range(w)]
-            + [px[x, h - 1] for x in range(w)]
-            + [px[0, y] for y in range(h)]
-            + [px[w - 1, y] for y in range(h)]
-        )
-        bg = tuple(int(statistics.median(c[i] for c in edges)) for i in range(3))
-
-        target_w, target_h = 2560, 1024
-        fit_w = round(w * (target_h / h))
-        fitted = img.resize((fit_w, target_h), Image.Resampling.LANCZOS)
-        if fit_w > target_w:
-            left = (fit_w - target_w) // 2
-            fitted = fitted.crop((left, 0, left + target_w, target_h))
-            canvas = fitted
-        else:
-            canvas = Image.new("RGB", (target_w, target_h), bg)
-            canvas.paste(fitted, ((target_w - fit_w) // 2, 0))
+        canvas = _fit_height_to_canvas(img, 2560, 1024)
         dst.parent.mkdir(parents=True, exist_ok=True)
         canvas.save(dst, "PNG")
         log(f"X cover derived from note cover: {dst.name} ({dst.stat().st_size} bytes)")

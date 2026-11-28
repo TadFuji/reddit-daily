@@ -318,17 +318,55 @@ try:
 
     import note_cover
 
-    buf = io.BytesIO()
-    Image.new("RGB", (2752, 1536), "red").save(buf, "PNG")
-    png = note_cover.crop_to_cover(buf.getvalue())
-    check("cover: cropped to 1280x670", Image.open(io.BytesIO(png)).size == (1280, 670))
-    im = Image.new("RGB", (2752, 1536), "white")
-    im.paste((0, 0, 255), (0, 1526, 2752, 1536))
+    for src_size in ((2752, 1536), (1376, 768)):
+        buf = io.BytesIO()
+        Image.new("RGB", src_size, "red").save(buf, "PNG")
+        png = note_cover.crop_to_cover(buf.getvalue())
+        check(f"cover: {src_size[0]}x{src_size[1]} fitted to 1280x670", Image.open(io.BytesIO(png)).size == (1280, 670))
+
+    bg_color = (240, 230, 200)
+    im = Image.new("RGB", (1376, 768), bg_color)
+    im.paste((255, 0, 0), (0, 0, 1376, 24))
+    im.paste((0, 0, 255), (0, 744, 1376, 768))
     buf = io.BytesIO()
     im.save(buf, "PNG")
-    out_img = Image.open(io.BytesIO(note_cover.crop_to_cover(buf.getvalue())))
-    check("cover: bottom edge kept, top trimmed", out_img.getpixel((640, 669)) == (0, 0, 255))
-    check("cover: prompt asks for a retro poster", "シルクスクリーンのポスター" in note_cover.build_prompt("x"))
+    out_bytes = note_cover.crop_to_cover(buf.getvalue())
+    out_img = Image.open(io.BytesIO(out_bytes))
+    check(
+        "cover: top and bottom edges kept, sides padded with poster background color",
+        out_img.getpixel((640, 2)) == (255, 0, 0)
+        and out_img.getpixel((640, 667)) == (0, 0, 255)
+        and out_img.getpixel((0, 335)) == bg_color
+        and out_img.getpixel((1279, 335)) == bg_color,
+    )
+
+    with tempfile.TemporaryDirectory() as pad_tmp:
+        pad_dir = pathlib.Path(pad_tmp)
+        src_note = pad_dir / "note.png"
+        dst_x = pad_dir / "x.png"
+        src_note.write_bytes(out_bytes)
+        ok_pad = note_cover.pad_cover_for_x(src_note, dst_x)
+        x_img = Image.open(dst_x)
+        check(
+            "cover: pad_cover_for_x matches side bg color seamlessly and preserves top/bottom",
+            ok_pad
+            and x_img.size == (2560, 1024)
+            and x_img.getpixel((0, 512)) == bg_color
+            and x_img.getpixel((2559, 512)) == bg_color
+            and x_img.getpixel((1280, 2)) == (255, 0, 0)
+            and x_img.getpixel((1280, 1021)) == (0, 0, 255),
+        )
+
+    wide_buf = io.BytesIO()
+    Image.new("RGB", (2560, 1024), bg_color).save(wide_buf, "PNG")
+    wide_out = Image.open(io.BytesIO(note_cover.crop_to_cover(wide_buf.getvalue())))
+    check("cover: wider-than-target image center-cropped to 1280x670", wide_out.size == (1280, 670))
+
+    prompt_txt = note_cover.build_prompt("x")
+    check(
+        "cover: prompt asks for a retro poster without top-crop warning",
+        "シルクスクリーンのポスター" in prompt_txt and "上端が少し切り取られる" not in prompt_txt,
+    )
 except ImportError:
     print("SKIP cover crop (Pillow not installed)")
 
