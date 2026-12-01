@@ -63,6 +63,11 @@ NOTE_PASTE_MARKER = "＝＝＝ ここから下を note 本文に全文貼り付�
 PROFANE_RE = re.compile(r"fuck|shit|cunt|bitch|dick|piss|porn|nsfw|sex", re.I)
 IMAGE_PLACEHOLDER_RE = re.compile(r"【[^】]{0,30}(画像|写真|スクリーンショット)[^】]{0,30}】")
 NOTE_CLOSING_DEFAULT = "今日も海外のAIコミュニティでは、最新のツールから研究動向まで、さまざまな話題が注目を集めていました。"
+NOTE_FOOTER_CTA = (
+    "この記事が参考になったら、ぜひ「スキ」やフォローで応援していただけると、明日も続ける励みになります。\n\n"
+    "- [Reddit 日本語解説マガジン（バックナンバー）](https://note.com/fujikawa/m/m2211462a72cd)\n"
+    "- [基礎用語をゼロから図解「中学生でもわかる！」シリーズ](https://note.com/fujikawa/m/m1269d42be38c)"
+)
 
 
 def note_clean(text: str) -> str:
@@ -151,6 +156,8 @@ def build_note(pairs: list, editorial: dict, date_str: str) -> str:
         "気になった投稿は、リンクから元の投稿もご覧ください。",
         "",
         f"**今日の{n}本で、あなたがいちばん気になったのはどれですか？よければコメントで教えてください。**",
+        "",
+        NOTE_FOOTER_CTA,
     ]
     text = "\n".join(lines)
     text = re.sub(r"\n{3,}", "\n\n", text)

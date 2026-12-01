@@ -285,6 +285,26 @@ check("note: profane subreddit name hidden but link kept",
 check("note: clean subreddit name shown", "- **掲示板**: r/artificial" in body)
 check("note: markdown stripped from 3-line summary", "- **太字**の混入。" not in body and "- 太字の混入。" in body)
 check("note: summary paragraphs kept apart", "第一段落1。\n\n第二段落1。" in body)
+check(
+    "note: footer CTA and both magazine URLs follow comment prompt in おわりに",
+    "この記事が参考になったら、ぜひ「スキ」やフォローで応援していただけると、明日も続ける励みになります。" in body
+    and "https://note.com/fujikawa/m/m2211462a72cd" in body
+    and "https://note.com/fujikawa/m/m1269d42be38c" in body
+    and "**今日の3本で、あなたがいちばん気になったのはどれですか？よければコメントで教えてください。**\n\n"
+    + A.NOTE_FOOTER_CTA
+    in body
+    and body.endswith("\n\n" + A.NOTE_FOOTER_CTA + "\n")
+    and A.validate_note(text) == [],
+)
+check(
+    "note: footer CTA complies with note-output-spec (no italics, tables, full-width spaces, or consecutive blank lines)",
+    "\u3000" not in A.NOTE_FOOTER_CTA
+    and "|" not in A.NOTE_FOOTER_CTA
+    and "*" not in A.NOTE_FOOTER_CTA
+    and "_" not in A.NOTE_FOOTER_CTA
+    and "\n\n\n" not in A.NOTE_FOOTER_CTA
+    and not re.search(r"^#", A.NOTE_FOOTER_CTA, re.M),
+)
 check("note_clean: image placeholder line dropped",
       A.note_clean("前の段落。\n\n【ここに画像: 猫の写真】\n\n後の段落。") == "前の段落。\n\n後の段落。")
 check("validate_note: image placeholder reported",

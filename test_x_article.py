@@ -72,6 +72,13 @@ check("links inline", art.count("🔗 [元の投稿を見る](https://www.reddit
 check("literal \\n\\n split", "三。\n\n四。" in art)
 check("no comment-section pointer", "コメント欄" not in art)
 check("closing at the end", art.endswith("\n\n---\n\n" + A.X_CLOSING + "\n"))
+check(
+    "x article unaffected by note footer CTA",
+    A.NOTE_FOOTER_CTA not in art
+    and "https://note.com/fujikawa/m/m2211462a72cd" not in art
+    and "https://note.com/fujikawa/m/m1269d42be38c" not in art
+    and "「スキ」やフォロー" not in art,
+)
 check("order title<promotion<body<posts",
       art.index("# Reddit") < art.index("## 宣伝文") < art.index("## 本文") < art.index("## 1.") < art.index("## 2."))
 
